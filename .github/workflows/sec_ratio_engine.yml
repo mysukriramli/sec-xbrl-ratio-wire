@@ -1,4 +1,4 @@
-name: SEC XBRL Ratio Engine
+name: SEC XBRL Financial Ratio Platform
 
 on:
   schedule:
@@ -11,59 +11,83 @@ permissions:
   id-token: write
 
 concurrency:
-  group: sec-ratio-compile
+  group: sec-xbrl-ratio-platform
   cancel-in-progress: true
 
 jobs:
-  ingest-and-publish:
+  ingest-build-publish:
+    name: SEC XBRL Ingestion, Analytics & Publishing
     runs-on: ubuntu-24.04
+
+    environment:
+      name: github-pages
+
     steps:
-      - name: Check out repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Set up Python
+      - name: Configure Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: "3.11"
+          cache: "pip"
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
+      - name: Install Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
 
       - name: Restore DuckDB Database Cache
         uses: actions/cache@v4
         with:
           path: data/sec_ratios.db
-          key: sec-ratios-db-${{ github.run_id }}
+          key: sec-ratios-db-${{ runner.os }}-${{ github.ref_name }}
           restore-keys: |
+            sec-ratios-db-${{ runner.os }}-
             sec-ratios-db-
 
-      - name: Execute SEC Ratio Engine
-        run: python sec_ratio_engine.py
+      - name: Execute Ratio Engine
+        run: |
+          python sec_ratio_engine.py
 
-      - name: Commit and push permanent historical ledger
+      - name: Validate Generated Site
+        run: |
+          test -d public
+          echo "Pages directory found."
+          find public -type f | head
+
+      - name: Commit Historical Ledger
         run: |
           git config user.name "metastream-bot[bot]"
           git config user.email "metastream-bot@users.noreply.github.com"
+
           git add data/history/
 
-          if git diff --staged --quiet; then
-            echo "No financial filing updates to commit."
+          if git diff --cached --quiet; then
+            echo "No historical updates detected."
           else
-            git commit -m "chore(history): record fundamental financial ratio drift [skip ci]"
-            git pull --rebase origin main
+            git commit -m "chore(history): update SEC fundamental ratio ledger [skip ci]"
+
+            git pull --rebase origin main || true
+
             git push origin main
           fi
 
-      - name: Setup GitHub Pages
+      - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
 
-      - name: Upload Artifacts to Pages
+      - name: Upload GitHub Pages Artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: 'public/'
+          path: public
 
-      - name: Deploy to GitHub Pages
+      - name: Deploy GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Deployment Summary
+        run: |
+          echo "Deployment completed."
+          echo "URL: ${{ steps.deployment.outputs.page_url }}"
